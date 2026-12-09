@@ -1,0 +1,332 @@
+# CLAUDE.md — Bharat Rail Simulator (web)
+
+Read this first and you should not need to explore the repo to start work.
+Everything here is current as of 2026-12-08 (refreshed after living world L0–L2). **If you change something this
+file describes, update this file in the same turn** — see §9.
+
+---
+
+## 1. What this is
+
+A browser Indian-railways driving sim: drive a WAP-7, WAG-9, WAP-4 or WCAM-1
+with LHB/ICF coaches or BOXN/BCNA freight over six condensed, fictional routes inspired by famous lines (Delhi
+mainline, Bhor Ghat, Konkan, Pamban Bridge, Gatimaan corridor, Bengal
+suburban). Real physics numbers, gradients, multi-stop timetables, per-axle
+recorded rail audio, live signalling, Kavach, VCD, wheel slip, a driver school,
+run cards and local records, photo mode. 60 FPS on cheap laptops.
+
+Stack: **JavaScript (no TypeScript), React 19, Vite 8, Three.js 0.187,
+React Three Fiber 9.** No other dependencies, no backend, no paid services.
+
+```bash
+npm run dev      # http://localhost:5173
+npm test         # node --test — 147 tests, all passing; run before claiming done
+npm run build    # static dist/  (vite base: './' so it works in a sub-folder)
+```
+
+## 2. Hard rules
+
+1. **Work only in `web/`.** The repo root holds `MVP_SPEC.md` / `README.md`
+   from an abandoned **Unreal Engine** version. Ignore them completely. The
+   spec that governs this project is `web/WEB_MVP_SPEC.MD`.
+2. **JavaScript, not TypeScript.** Owner is a beginner in game dev: explain
+   plainly, implement in small verifiable steps.
+3. **Additive only.** Do not change or remove a working feature, model, sound
+   or default to add a new one. New systems go behind a setting that defaults
+   to today's behaviour.
+4. **Licence discipline.** Before using any asset, record page URL, creator,
+   licence, format and triangle count in `docs/ASSET_CREDITS.md`. Never invent
+   a download URL or a licence. No paid assets or services. Procedural
+   originals (see `world/models/`) are the always-safe fallback.
+5. **Performance is a constraint, not a goal.** Low preset must stay 58+ FPS;
+   the whole train is ~15 draw calls, the scene 46–88. State the draw-call
+   cost of anything new.
+6. **Background ambience must come and go**, never loop for the whole journey
+   (`ambience: 'occasional'` is the default and the intended feel).
+7. Keep simulation logic pure and unit-tested, separate from rendering (§4).
+8. Don't claim a feature works unless it was implemented and verified.
+9. **Ask before each feature.** When working through `docs/ENHANCEMENTS_PLAN.md`,
+   go easiest first, then medium. Before building each item, describe what you
+   plan to implement and wait for the owner's yes/no. "No" means skip it and
+   propose the next one. Never start the next feature without approval.
+10. **Work straight on `main`** — no feature branches (owner, 2026-12-04: sole
+   developer). Pushing `main` deploys the live site, so tests and build must pass first.
+
+## 3. Architecture in ten lines
+
+- The track is a list of straights and arcs plus a vertical profile. **Any
+  position in the world is one number: `s`, metres along the route.**
+  `route.sample(s)` → x/z/y + heading. Scenery uses route coordinates
+  `(s, lat)`; `terrain.groundY(s, lat)` is the exact rendered ground height.
+- `game` (in `state/gameStore.js`) is a **plain mutable object** — the single
+  source of truth. The frame loop writes it directly.
+- `SimulationDriver.jsx` runs first every frame (priority −3): fixed-timestep
+  physics → journey rules → smoothed render distance → audio → HUD snapshot.
+- Physics advances in **fixed 1/60 s steps** regardless of frame rate; frame
+  deltas over 0.1 s are discarded, so the train never teleports. Drawing
+  interpolates between the last two steps.
+- **React never re-renders per frame.** `publish()` pushes a snapshot ~10×/s;
+  the HUD subscribes via `useGameSnapshot()` / `useGameValue(selector)`.
+- Each vehicle sits at `s − offset`, its body chorded between its two bogie
+  points, so it leans into curves like a real coach.
+- Repeated objects (≈11k sleepers, trees, OHE masts, crowds) are **instanced**
+  — one draw call per type, chunked and distance-culled.
+- Crowds animate entirely in GPU shaders: one draw call per crowd.
+- Audio is a hand-built Web Audio graph; every rail joint under all 38
+  wheelsets is scheduled sample-accurately.
+- Quality is auto-detected from the GPU, then render resolution adapts if FPS
+  drops below ~48.
+
+## 4. File map
+
+Simulation modules are **pure JS — no Three.js, no React imports** — so they
+can be unit-tested with `node --test`. Keep it that way.
+
+| Path | What lives there |
+| --- | --- |
+| `src/app/App.jsx` | Screen switch (loading/title/playing/paused/complete) + `window.__BRS__` dev helper |
+| `src/game/GameCanvas.jsx` | The `<Canvas>` and the whole scene graph; quality → GL settings |
+| `src/game/SimulationDriver.jsx` | **The heartbeat.** Per-frame order of operations |
+| `src/game/config/gameConfig.js` | Physics, `LOCOMOTIVES`, `CONSISTS`, `COACH_TYPES`, liveries, quality presets; **re-exports the active route's data as live bindings** (`ROUTE`, `STATIONS`, `JOURNEY`, `SPEED_LIMITS`, `SIGNALS`, `BRIDGES`, `TUNNELS`…) |
+| `src/game/routes/` | One plain-data file per route (`ndls-gzb`, `bhor-ghat`, `konkan`, `pamban`, `gatimaan`, `howrah-bandel`), `index.js` registry, `buildRoute.js` (defaults, stops, signals, rail joints), `stationLayouts.js` (station presets + regional styles; `terminal3`/`terminal6`/`countryHalt`, `platformSpan`), `stationRules.js` (pure: RB amenities by NSG category, signage constants, `hubLayoutFor`, `boardNames`, `haltLookFor`), `timetable.js`, `validateRoute.js`, `activeRoute.js` (live bindings + `onRouteChange`), `routes.test.js` |
+| `simulation/trainSimulation.js` | `stepTrain` — TE curve, Davis resistance, A9→BP→BC air brake, reverser, stopping-distance estimate |
+| `simulation/routeMath.js` | `createRoute`, `sample(s)`, curve radius |
+| `simulation/journeyManager.js` | Multi-stop journey: stop zones, hold, dwell + guard's right-away, missed/early stops, punctuality, score, HUD hint |
+| `simulation/aiTraffic.js` | AI trains on the down line; optional intermediate halts (`halts`, built from a route's `aiTrains[].haltAt`) |
+| `simulation/signalling.js` | Live MACLS aspects (chain, starters held until right-away, held homes, AI occupancy on the down line), SPAD + passed events, `nextSignal` |
+| `simulation/kavach.js` | Simplified Kavach ATP: permitted speed, braking curve to EoA/PSR, warn/service/full/emergency/trip (RDSO defaults) |
+| `simulation/weatherTimeline.js` | L2 Changing weather: seeded fog/rain/cloud keyframes per climate (`climateFor` route/biome), `weatherAt`, crew toasts (`weatherNews`), `weatherParams` (live mix → environment numbers), `viewHidden` (+test) |
+| `simulation/vcd.js` | Vigilance control device (60 s / 8 s / penalty / 160 s reset) |
+| `simulation/runStats.js` | Run-card stats: energy, regen, comfort (peak accel/jerk), safety counters |
+| `simulation/driverSchool.js` | Lessons (steps with checks) for the driver school |
+| `simulation/incidents.js` | B5 incidents: plan per run (caution order + boards, failed automatic signal, alarm chain; mode `derailment` = derailment site on a loop + caution order), `runSpeedLimits`, GR 9.02 cautious run, run-card summary |
+| `simulation/hornCodes.js` | Reads horn presses as IRFCA codes (`o`, `--`, `-----`, e.g. `o o --`) |
+| `audio/announcements.js` | D1 spoken platform announcement (Web Speech API, Hindi + English); pure text builder is tested |
+| `state/records.js` | Personal records + driving log (localStorage `brs-records`) |
+| `simulation/roadTraffic.js` | Intelligent Driver Model for road vehicles |
+| `simulation/simulation.test.js` | Physics / route / journey tests |
+| `state/gameStore.js` | `game` object, settings load/save, snapshot store, all actions (start, pause, restart, camera, settings) |
+| `state/detectQuality.js` | GPU string → `high` / `medium` / `low` |
+| `state/renderCaps.js` | Reversed vs logarithmic depth buffer, decided once before the Canvas |
+| `state/sceneRefs.js` | Escape hatch for Three.js objects the frame loop needs |
+| `audio/audioEngine.js` | The Web Audio graph: rolling beds, joints, horn, loco, ambience, mixing |
+| `audio/railAcoustics.js` | Pure: axle positions, rail-joint schedule, turnouts, inverter tone (tested) |
+| `audio/audioManifest.js` | File URLs + mix levels; rail recordings are **discovered at runtime** from `rail/sounds.json` |
+| `world/` (rich scenery) | `richScenery.js` (placement: houses, towns, slums, walls, poles, towers, kilns, trees, animals, villagers → per-600 m `Kit`s), `kit.js` (merged flat-shaded mesh builder, 1 draw call per patch), `sceneryAtlas.js` (canvas atlas + the kit material, night windows), `ChunkedMeshes.jsx`, `occupancy.js` (+test), `placement.js` (yard/town/bridge/footprint helpers shared with `Scenery.jsx`), `models/houses.js`, `models/props.js`, `models/plants.js`, `models/animals.js` |
+| `world/` | `modelBuilder`, `geometry`, `textures` (canvas-drawn), `trackLayout` (rebuilt per route), `roadLayout`, `terrain` (height in route coords: zones, cuttings, tunnels hills, rivers, sea), `biomes` (per-route scenery kits), `environment`, `glow`, `ChunkedInstances.jsx` |
+| `world/models/` | `trainModels` (bogies, wheelsets, fallback loco), `coaches` (original ICF/LHB bodies; destination boards follow the route), `coachLiveries` (repaints chosen colours of a GLB coach in the shader: liveries by position, colour swaps), `liveryArt` (Tejas/Duronto side artwork painted once on a canvas, built on first use), `loadGlbModel` (+ `measureLampAnchors`: lamps sit on the model's real nose), `roadVehicles`, `people` (GPU-animated crowd materials; v1 = Classic, v2 = Realistic + its near/depth materials, `styleFor`, `SEATED` poses), `peopleGeometry` (v2 far + near person meshes, part/limb codes shared with the shader) |
+| `components/Train/` | `Train.jsx` (the rake), `CabInterior` (WAP-7/WAG-9 cab after IRFCA/RDSO, sources in ASSET_CREDITS; `buildCabMoving().update(dt, ctx)` moves the TE/BE stick, reverser, A9, horn stick, wipers), `cabDisplays.js` (ONE live canvas for every gauge, lamp, DDU, speedometer and the Kavach DMI, redrawn ~8×/s in cab view), `CoachInterior` |
+| `components/Track/TrackRoute.jsx` | Rails, sleepers, ballast, OHE |
+| `components/Stations/Station.jsx` | Platforms, buildings, boards, lighting; picks Classic or Realistic geometry |
+| `world/floorPlans.js` | Station floor plans (blocks, seats, stalls) handed from the station builders to `Crowds.jsx` (`setFloorPlan` / `getFloorPlan`, key `id|mode`) |
+| `world/stationBuild.js`, `world/stationBuildings.js`, `world/stationSigns.js` | Station geometry: classic builder (moved verbatim) + `buildRealStation` (category amenities, RB signage, FOBs, food stall); procedural signature buildings (CSMT, Chennai, Howrah, NDLS, Mumbai Central, Jhansi, Surat), sheds/yards, Vijayawada FOB, halt hut; one canvas sign atlas per station (material key `'signs'`) |
+| `components/Environment/` | `Atmosphere` (sky/sun/moon/lighting, tunnel darkness), `Weather`, `Terrain` (chunked corridor mesh, far plane, water), `Structures` (bridges, tunnels), `Landmarks`, `Scenery` (biome-driven), `Road.jsx` (road, traffic, level crossings), `Signals` (instanced posts + live lamps, A/P plates), `SpeedBoards`, `IncidentBoards` (caution/speed/T-P/T-G boards of this run's caution order), `DerailmentSite` (loop line, derailed ICF rake, ART crane, staff; ~8 draw calls within 2.5 km), `PassDust` (D4 dust when an AI train passes; 1 draw call) |
+| `components/People/Crowds.jsx` | GPU-animated crowds (`stationPeopleV2`: seats, stall, walker lanes, groups; the near crowd); exports `KID_SPOTS` |
+| `components/People/Guard.jsx` | D1 guard waving the right-away (green flag / night lamp) beyond the rear of the train (`sceneRefs.guardSignal`) |
+| `components/Cameras/` | `CameraRig.jsx` (C cycles six modes; plus `chase` (9) and `drone` (7); mouse look/orbit; photo mode), `drone.js` (pure drone flight + limits, tested), `droneInput.js` (keys held while the drone flies) |
+| `src/game/network/` | **Bharat Network** (plan `docs/NETWORK_PLAN.md`): `indiaNetwork.js` (GENERATED by `scripts/build-network.mjs` from the cited research in `docs/network-data/*.json`; sources in `docs/NETWORK_SOURCES.md` — never hand-edit facts), `generateLeg.js` (leg data → a plain route def like `routes/*.js`; seeded, pure), `planner.js` (shortest path, legs, leg ids), `trip.js` (trip + clock, localStorage), `mapLayout.js` (schematic map positions), `network.test.js` |
+| `src/ui/` | `StartScreen` (route list + detail, difficulty, Driver school/How-to-play/Settings/Records/About modals), `JourneyComplete` (run card + PNG), `PhotoMode`, `LessonPanel`, `RoutePicker` (`RouteList`, `RouteDetail`, `Profile`), `HUD` (+ drone panel), `CameraPicker` (Tab / click "Camera"; train keeps running), `NetworkMap` (Bharat Network modal: schematic map, From/To, trip), `PauseMenu`, `LoadingScreen`, `JourneyComplete`, `RestartConfirm`, `ControlsTable`, `EnvironmentPicker` |
+| `index.html`, `public/` (root files) | SEO: title/description/canonical, Open Graph + Twitter card, VideoGame JSON-LD, `<noscript>` text; `robots.txt`, `sitemap.xml`, `site.webmanifest`, `favicon.svg`, `icon-192/512.png`, `apple-touch-icon.png`, `og-image.jpg` (1200×630, the game's own cab view). Production URL: https://bharat-rail-simulator.vercel.app (update canonical/OG/sitemap if the domain changes) |
+| `public/assets/` | `models/station/station-building.glb` (wayside station building, `Station.jsx`; procedural office until it loads), `models/locomotive/*.glb` (WAP-7, WAG-9, WAP-4, WCAM-1; + per-model LICENSE), `models/stock/` (`bvzi.glb` brake van, `bcna.glb` covered wagon, `btpn.glb` petrol tank wagon, `icf-blue.glb` the owner's blue ICF coach, `lhb-red.glb` the owner's LHB coach (red-grey, blue-grey and Humsafar) (see `COACH_MODELS`) — any `COACH_TYPES` entry with `model` is drawn from its GLB), `audio/rail/`, `audio/ambience/` (each with `CREDITS.md`) |
+
+## 5. Invariants — breaking these breaks the game
+
+- **Never call React state per frame.** Mutate `game`, let `publish()` batch.
+- **Route data are live bindings.** Change routes only via `selectRoute(id)`
+  (gameStore): it calls `setActiveRoute`, modules that derive data subscribe
+  with `onRouteChange`, and `<RouteWorld key={routeId}>` in `GameCanvas`
+  remounts (and disposes) every route-built component. Never cache route data
+  in a module-level `const`.
+- **Terrain winding:** terrain triangles must be counter-clockwise seen from
+  above (`Terrain.jsx`), or the ground is back-face culled and everything
+  appears to float above the far plane.
+- **Scenery height = `terrain.groundY`** (the rendered surface incl. edge
+  fade); never place objects with the raw formation/natural height.
+- Platforms, level crossings and the road must be on level track
+  (`validateRoute` enforces it; the road group sits at `terrain.roadBase`).
+- Gradient force: `stepTrain(..., { grade, bankerTE_kN })`; no roll-back — a
+  stopped train on a rising grade is held.
+- Protection inputs to `stepTrain`: `mu` (adhesion, Realistic), `extraBrake`
+  (Kavach/VCD brake demand), `cutTraction`. Kavach/VCD/adhesion are computed in
+  `SimulationDriver.protection()` each physics step, per `DIFFICULTY`.
+- Starters clear only on the guard's right-away (`journey.rightAway`); leaving
+  early means passing a red. SPAD handling follows `DIFFICULTY[x].spad`.
+- Locos with `standIn: true` (no GLB in the repo) are hidden from the pickers
+  until their model loads, unless `settings.showStandIns`.
+- **A speed restriction applies until the REAR of the train clears it**
+  (`speedLimitFor(limits, rear, front)`), as on the real railway.
+- **Traction is cut below BP 4.75 kg/cm²**, and above the loco's max speed.
+  This is intentional realism, not a bug.
+- **Speed can never go negative**; `direction` (the reverser) decides which way
+  `s` moves. Brakes must not push the train backwards.
+- **Audio needs a user gesture.** Recordings load after the Start click;
+  everything missing falls back to a synthesized version, so the game is never
+  silent. Don't add an asset that is required for sound to work at all.
+- **Adding a rail recording needs no code change** — drop the file in
+  `public/assets/audio/rail/`, follow the name prefix (`roll-ext-*`,
+  `roll-int-*`, `joint-ext-*`, `joint-int-*`, `turnout-*`, `squeal-*`,
+  `brake-squeal-*`, `loco-*`), register it in `sounds.json` with its
+  `recordedSpeedKmh`, and credit it.
+- **Changing antialias recreates the WebGL context** (the `<Canvas key>` flips).
+  Expected, not a leak.
+- When paused, `frameloop` becomes `'demand'` to save battery.
+- Settings live in `localStorage` under **`brs-settings`** (incl. `route`),
+  validated on load so retired values fall back safely (incl. `difficulty`:
+  trainee|pilot|realistic, default pilot; `kavach`: auto|on|off). Best scores
+  per route: **`brs-best`**; records + driving log: **`brs-records`**; driver
+  school progress: **`brs-school`**.
+- `SimulationDriver` calls `gl.compile(scene, camera)` on its first frame so
+  far-away/culled objects don't hitch when first seen; `ChunkedInstances`
+  re-culls immediately after a camera jump > 150 m.
+- Tested modules must stay import-clean of Three.js/React.
+- **Couplings:** coaches sit `gap` apart; the first one behind a loco uses `firstCoachGap(loco, type)`,
+  which closes the slack when the loco's model ends at its length (WAP-4, WCAM-1), so couplers/buffers
+  meet. `couplerReach` (LOCOMOTIVES, COACH_TYPES) is measured from the models; update it with a new model.
+  Drawing only: physics keeps the formation length.
+- **A zero-scaled instance still costs every vertex.** Detailed GLB coaches are packed into the first
+  slots of their `InstancedMesh` and `mesh.count` is set (Train.jsx `glbSlots`); never "hide" a heavy
+  instance by scaling it to zero.
+- **Exactly one `<SimulationDriver />`, inside `RouteWorld`.** A second copy
+  steps the physics twice per frame (the game ran at 2× real time from the
+  routes commit until 2026-11-14 because of this).
+- **Depth buffer:** reversed (`reversedDepthBuffer`, keeps early-Z) where `EXT_clip_control` exists, else logarithmic as before (`state/renderCaps.js`; `localStorage['brs-depth']='log'` forces the old one). **Custom `ShaderMaterial`s must still include the `logdepthbuf` chunks** (no-ops with the reversed buffer, required with the log one). Polygon offsets keep their normal sign (negative = towards the camera); flipping them hid the light pools.
+- The player's speed limits are `game.runLimits` (route limits + this run's
+  caution order) plus `incidentLimitAt` — use `currentSpeedLimit()`, never
+  `SPEED_LIMITS` directly, for the player's train. Settings `incidents`
+  (off|occasional|always, default off) and `spokenAnnouncements` (default false).
+- **Station and road ambience are measured where the listener is** (the audio
+  engine calls `stationProximityAt(L.s)` / `roadProximityAt(L.s)`), never from
+  the train's rear; station sound is gone about 400 m from the platform.
+- The cab buzzer is shared: `audioEngine.setBuzzer(on, key)` ('vcd', 'acp').
+- Pass-by recordings that already contain a horn are tagged `"containsHorn": true` in `rail/sounds.json`; while one plays, `playAiHorn()` stays silent (otherwise the player hears two horns). Tag any new pass-by clip that has a horn.
+- Cab instruments: panel faces are UV-mapped regions of the `cabDisplays.js` canvas (`REGIONS`, 610 px/m); 3D parts that sit on a panel (E-stop, toggles) use the same pixel coordinates via `FRAMES[x].at(px, py)`. Move both together.
+- Setting **`scenery`**: `'rich'` (default) | `'classic'`. Classic = exactly the original `Scenery.jsx` output. Rich builds on it (`buildRichScenery(classic, density)`): classic items it converts are filtered out via `removed`; its random stream is separate (seed 9001), so Classic placement never changes. Rich villagers reach `Crowds.jsx` through `setRichPeople` / `subscribeRichPeople`.
+- Level-crossing gates stay down until the player's **rear** clears (`formation.totalLength`); scenery walkers must never path across the track.
+- **Drone camera** (`drone.js`, plan C1): limits are ground + 1.5 m, rail + 7.5 m within 3.6 m of the line (above train and OHE), ground + 250 m, ±1.5 km and 300 m inside `terrain.corridorLimit`. Only in **Fly** does it take W A S D / Q Z / Page Up/Down / Shift from driving; ↑ ↓ still move the TE/BE lever, and E, Space, H are never taken. Hover and Follow leave every driving key alone. The audio listener searches around `game.drone.s` (`env.listenerHintS`), because the drone can be km from the train.
+- Setting **`interior`**: `'classic'` (default) | `'model'` (plan I1/I2). Model = the coach you are in (coach view) or beside (door view) is drawn ON ITS OWN from the owner's GLB (`soloCoachGeometry` in Train.jsx): its 4 doors and 18 middle berths are kept as separate nodes (`Door_*`, `Berth_M_<bay>_<a|b>`, named by `incoming-models/process-*.mjs`; ICF is processed with ratio `0`), loaded with `separate: /^(Door_|Berth_M_)/`. The middle berths are **folded down as backrests**: if they are not separated they stay deployed at neck height and cut through the seated passengers. Seats/eyes: `MODEL_LAYOUTS` in `CoachInterior.jsx`.
+- **Bharat Network legs are routes with ids `net-<from>-<to>`** (e.g. `net-ndls-agc`, either direction): `routes/index.js` generates them on first use (`getRouteDef` / `isRouteId`) and they go through `buildRoute` + `selectRoute` like any route; they are NOT in `ROUTE_DEFS`, so the classic list is unchanged. Every leg must pass `validateRoute` in both directions (`network.test.js`). Leg data comes only from `build-network.mjs`; a new fact needs a source in `docs/network-data`. Game line speed is capped at 130 km/h (`GAME_MAX_KMH`). Trip state: localStorage **`brs-network`** (`trips` in gameStore; `completeJourney` advances the trip, `driveNetworkLeg` loads a leg with the trip clock's lighting). Highlights mode (`trips.start(plan, { highlights: true })`): legs without `highlight` (planner `legHighlight`) are skipped automatically. Hub name boards get an MSL strip only from a cited, non-assumed `elevationM` (`station.msl`). **Junctions:** a hub named "Junction" or with 3+ lines (`hubLinks`) gets `station.junction`; `junctionBranchSpans` (buildRoute) turns it into a scenery-only branch line (`branch-<station>` in `trackLayout.lines`, flag `branch`, also `branchLines`) splitting off the outermost yard track, always on the right; the generator leaves it out where a ghat/tunnel/river would be under it. Scenery keeps 14 m off it via `inStationYard`; it costs 0 draw calls (merged into the track meshes, masts in the OHE instances).
+- Setting **`stations`**: `'real'` (default) | `'classic'`. Classic = exactly the old station geometry and React boards. Realistic draws every sign at a station from one atlas (1 draw call) and skips the old board meshes. Station facts (`station.platforms`, `signature`, `sheds`, `food`, `longestPfM`, `bankers`) come only from `docs/station-data/stations.json` via `build-network.mjs`. A platform over 600 m makes the others 600 m (`otherPfLength`; walkers use `platformSpan`). Hubs widen the scenery-free yard (`clearLeft`/`clearRight`, read by `inStationYard`). Parked trains with `coaches: 0` are a bare loco (Igatpuri bankers).
+- Weather **`changing`** (L2): `game.weatherRun` (made in `resetJourney`; own `clock`, dev `offset` to skip ahead) → `SimulationDriver.updateWeather` writes `weatherRun.live` → `EnvironmentController` recomputes its target from it (≤4×/s, only when it changed). Fixed weathers must stay identical: anything that reads the weather uses `envState.fog/rain/cloud` (fixed presets: fog 0|1, cloud 0) or checks `settings.weather === 'fog'` first. Snapshot `weatherBand` (coarse) is what slow consumers (reflections) depend on.
+- Setting **`people`**: `'real'` (default) | `'classic'`. Classic = exactly the old crowds (v1 material and geometry, old placement). Realistic: station builders record a floor plan (`recordFloor` in `stationBuild.js` → `floorPlans.js`) and `stationPeopleV2` places people around it; the 64 people nearest the camera are copied into ONE near `InstancedMesh` (detailed mesh, real shadows via `customDepthMaterial`) and hidden in their own crowd with `aHide` — new per-person attributes must be copied in `updateNearCrowd` too. Walker positions in JS (`localNow`) must match the shader's walk beat. Night light is `uLamp` × per-person `aStyle.w`, never a glow. **Coach passengers** (coach view) use the v2 near mesh too (`seatedCrowd` in Train.jsx; 1 draw call, as before, +1 shadow only in coach view) with seated poses `SEATED` (modes 8–12: phone, look left/right, doze, arms folded; mode 2 = hands on the lap), `squeeze` (instance z-scale) and a few cm of stagger so three to a berth don't cross arms; `people: 'classic'` keeps the v1 passengers exactly. The phone (limb 24) shows only in modes 4 and 8. The derailment staff still use v1.
+- Biomes may set `kit` (the rich-scenery house/tree/worship tables to borrow); network biomes (ravines, scrub, forest, blacksoil, delta, odisha, plateau) use it. Board scripts: `REGIONAL_FONTS` in `textures.js` (deva, beng, taml, telu, orya, knda, gujr — system fonts, nothing downloaded).
+- Dev only: `window.__BRS__` has `view(s, lat, h, lookS, lookLat, lookH)` (fixed camera, `view(null)` releases), `stats()` (draw calls), `updateSettings`, `cfg` — use these from a console/CDP script, never `import()` store modules (after HMR that loads a second copy of the store).
+
+## 6. Current state
+
+Milestones 0–6 done; milestone 7 (performance & release) partial. Six
+routes (routes plan steps 1–7 implemented). Wave 1 of ENHANCEMENTS_PLAN done,
+plus A1/A2/A3/A5, D1, B5 (partial), D4, the WAP-4/WCAM-1/BVZI/BCNA models, rich scenery (default), the derailment-site scenario and AI halts, the GLB ICF and LHB/Humsafar/Shatabdi/Tejas/Duronto coaches; camera plan C1 (drone Fly/Hover/Follow, camera picker, keys 7/9/Tab/G/T; 2026-12-04: 151–206 draw calls, 60 FPS on High at 30–230 m). I1/I2 (owner's-model interiors behind `interior: 'model'`: 9 bays, folded middle berths, opening front-left door; 196–205 draw calls on the open line, 241–253 at NDLS) built, not yet the default. **Bharat Network N0–N4 built (2026-12-04):** 49 hubs, 52 cited legs (7 corridors), generated legs 14–28 km, map + trips; N5/N6/N7 partly (regional scripts, biomes, station colours, termini, MSL boards, junction branch lines at 38 hubs, Highlights mode). **Living world L0–L2 (2026-12-08):** L2 Changing weather (seeded per-climate timeline, cloud layer in the sky shader, crew toasts; 0 draw calls).  reversed depth buffer (station FPS 45–54 → 58–60), coach passengers on people v2 (seated poses; 0 extra draw calls, 60 FPS), people v2 (near detailed crowd, floor-plan walkers, lamp-lit at night; +1 draw call, +1 shadow on High, +0.46 M triangles at NDLS, 60 FPS). **Station realism S0–S6 (2026-12-07):** category rules, RB signage, 11 signature stations, sheds/yards, food boards, halt looks; 146–198 draw calls at signature stations, 62–65 FPS High; on ndls-gzb Realistic 213 vs Classic 243 calls. Generated legs measured: 72–235 draw calls, 60 FPS on Low and High (also Low with CPU ×6). 147 tests pass. Rich scenery measured on an M4 (High): draw calls about the same as Classic (merged patches replace instanced boxes), +0.2–0.5 M triangles, built in 55–450 ms at route load. Measured on an M4: 46–88 draw calls, steady 60 FPS; 58–60 FPS on Low
+with the CPU throttled 4×. **Re-measured 2026-12-04 (all six routes, 5 points each,
+`docs/PRODUCT_AUDIT.md` §3.1): 62–281 draw calls, 0.5–4.2 M triangles; Low 60 FPS
+everywhere; High dips to 38.5 FPS (Howrah–Bandel orbit) and 49.7 (Bhor Ghat orbit).**
+
+**Known limitations and quirks** (don't "fix" these by surprise):
+- Only tested in Chrome on macOS. Windows, Safari and Firefox unverified.
+- Signals are live but there is no same-direction traffic, so automatic
+  signals only go to danger when an incident fails one (GR 9.02 is modelled
+  for that; 15 km/h after passing with a clear view is a game assumption).
+  Kavach is Full Supervision only (no Override mode).
+- Incidents: caution order, failed automatic signal and ACP only — cattle and
+  gates closed against the train (B5) are not done. Rules + assumptions:
+  `docs/DRIVING_RULES.md` §9–10. Spoken announcements depend on the browser's
+  voices (Hindi only if the system has one).
+- D4 Doppler is applied to the AI train's rolling bed and horn; the recorded
+  passby one-shot keeps the Doppler baked into the recording.
+- WAP-5 has physics but no model yet (stand-in body, hidden by default). The
+  WCAM-1 model is ~18.3 m (artist's proportions) vs the real 20.95 m.
+- Locos may set `length` (formation uses it) and `ownRunningGear` (procedural
+  bogies hidden). New GLBs are processed to the WAP-7 convention: metres, length
+  along z, centred, wheels at y=0, meshopt + WebP (see ASSET_CREDITS).
+- Adhesion coefficients are game assumptions (no official figures exist).
+- Single-line routes have no running opposing trains (they wait parked in
+  crossing loops). Bankers on Bhor Ghat are physics + HUD only (not drawn).
+- No diesel, EMU or WAP-5 models yet (electric locos only: WAP-7, WAG-9,
+  WAP-4, WCAM-1). The BCNA wagon is ~16.9 m (artist's proportions) vs 14.45 m.
+- Horn library `public/assets/audio/horns/horns.json` (2026-11-14): the default
+  player horn is `kerala-single` (the first `kind: player` entry), with
+  `rajasthan-twotone` in the pause-menu picker and `kerala-passing` (`distant`,
+  `bakedDoppler`: no extra Doppler) for opposing trains. `horn-india.mp3` is
+  only the fallback. The recordists don't name the loco classes. Player horns
+  are WAV so their loop points stay sample-accurate.
+- The brick ICF and SLR coaches are **original procedural** bodies built to real
+  dimensions. GLB bodies (`COACH_MODELS`) are drawn only within `COACH_MODEL_LOD_M` (150 m) of the
+  camera (per-model `lodM`: the 76.5k-triangle ICF uses 100 m), with the procedural coach beyond that
+  and as the fallback:
+  - **ICF:** the owner's own Blender model (`stock/icf-blue.glb`), for the blue ICF and for the Utkrisht
+    (its blue body and band repainted cream with a maroon stripe). Decals were exported without images,
+    so they were removed (ASSET_CREDITS).
+  - **LHB:** the owner's own Blender model (`stock/lhb-red.glb`). It is drawn in its own red-grey colours;
+    the blue-grey (Shatabdi) swaps its red for sky blue, and Humsafar repaints its sides
+    (`coachLiveries.js`, after the owner's photos); Tejas and Duronto sample painted artwork (`liveryArt.js`,
+    one 2048×256 texture each, ~2.8 MB GPU, made only when that rake appears). The Shatabdi rake still uses
+    the 3AC sleeper interior.
+  - Brick ICF and the SLR vans stay procedural. These are approximations; no lettering.
+- The WAP-7 traction-motor sound is synthesized; no licence-clean recording of
+  an Indian three-phase loco exists.
+- The WAP-7 body texture carries real fleet numbers — see the open question in
+  `docs/ASSET_CREDITS.md`.
+- The wayside station building is **not Creative Commons**: Sketchfab Standard
+  licence, used with the author's permission as reported by the owner
+  (2026-11-15). Keep that permission in writing; if it is withdrawn, delete
+  `models/station/` and the procedural building returns automatically.
+- Rich scenery: signboards and wall ads use generic words only (no brands) in English + the route's script (Devanagari / Bengali / Tamil, falls back to system fonts). Animals are static. The loop line at the derailment site is scenery only (not drivable). Low-preset FPS with rich scenery not yet re-measured on a weak GPU.
+- Persistence is localStorage only (settings, bests, records, school); no server yet.
+- `docs/ROUTES_PLAN.md` is deleted in the owner's working copy (still in git
+  history); the routes are documented in `src/game/routes/` and §3–§5 here.
+
+## 7. Which doc to read, and when
+
+Don't read these speculatively — each costs real context. Read on demand:
+
+| Doc | Read it when |
+| --- | --- |
+| `README.md` | You need the player-facing controls table or feature list |
+| `WEB_MVP_SPEC.MD` | A scope question: is this feature in or out of the MVP |
+| `docs/SIMULATION.md` | Touching physics, braking or the force model |
+| `docs/ROUTES_PLAN.md` | Anything about new routes, the route data model, gradients, multi-stop |
+| `docs/ENHANCEMENTS_PLAN.md` | Anything about new features, new locos/stock, priorities, roadmap |
+| `docs/NETWORK_PLAN.md` | "Bharat Network": India map, trip planner across metros, generated legs, station variety (plan only, phases N0–N7) |
+| `docs/PRODUCT_AUDIT.md` | Product audit (2026-12-04): measured performance on all routes, the fix list P1–P13, the native mobile app plan (Unity, U0–U7), a ~45-feature catalogue vs competitors with top picks, network additions |
+| `docs/CAMERAS_INTERIORS_PLAN.md` | Cameras (drone Fly/Hover/Follow, realistic + cinematic angles, director mode), free roam, and using the owner's Blender interiors/doors (C1 drone built; C2–C4, F1, I1–I5 planned, I6 cab dropped by the owner; sourced IR interior facts) |
+| `docs/CAREER_PLAN.md` | Loco Pilot career (plan only, K0–K6): the real IR grade ladder, crew lobby sign-on, HOER duty limits, CMS-style A–D inspector grading, route knowledge per leg, SPAD/safety rules; cited facts in `docs/career-data/career.json` |
+| `docs/STATION_REALISM_PLAN.md` | Making each network station look like the real place (S0–S6 built 2026-12-07; open items listed there): signature stations, category amenity rules, Railway Board signage, food stalls, sheds, halts; cited facts in `docs/station-data/stations.json` |
+| `docs/LIVING_WORLD_PLAN.md` | Station FPS drops (measured cause: per-pixel GPU cost, shadows + log depth), people v2, D2 changing weather, D6 monsoon/dust/heat, D3 doors and boarding, C2 realistic cameras (L0–L2 built 2026-12-08; L3–L5 approved, not built) |
+| `docs/NETWORK_SOURCES.md` | Checking where a Bharat Network fact (distance, station, bridge, ghat, speed) comes from; the data assumptions |
+| `docs/MOBILE_DEV_PLAN.md` | Unity 6 native mobile port: shared data strategy, golden tests, folder structure, agent prompt, U0–U7 phases, touch controls, quality tiers, performance budgets |
+| `docs/DRIVING_RULES.md` | Signals, SPAD, Kavach, VCD, adhesion, speed boards: the sourced rules and how the game implements them |
+| `docs/ASSET_CREDITS.md` | Sourcing, adding or crediting any asset; the loco candidate list |
+| `public/assets/audio/*/CREDITS.md` | Adding or checking a sound file |
+
+## 8. Working agreement
+
+- State which file(s) you intend to touch before a non-trivial change.
+- Small, verifiable steps; don't produce the whole feature in one giant edit.
+- `npm test` must pass. Add tests for anything in `simulation/` or `audio/
+  railAcoustics.js`.
+- Prefer extending `gameConfig.js` over hard-coding a number in a component.
+- Prefer instancing and procedural geometry over new assets.
+- Don't add a dependency without asking.
+
+## 9. Keeping this file current
+
+**This file is the project's context cache. A stale cache is worse than none.**
+Update it in the same turn as the change — never as a follow-up — whenever:
+
+| Change | Update |
+| --- | --- |
+| New or renamed file/directory in `src/` | §4 file map |
+| New config export, setting, or `localStorage` key | §4 (`gameConfig` row), §5 |
+| New invariant, interlock, or per-frame ordering rule | §5 |
+| A known limitation fixed, or a new one introduced | §6 |
+| Milestone status, test count, or measured performance changes | §1, §6 |
+| New doc added under `docs/` | §7 |
+| New dependency or script in `package.json` | §1 |
+| A rule the owner states ("always…", "never…", "I prefer…") | §2 |
+
+Keep the edit proportional: usually one table row or one line. Don't let this
+file grow into a second README — it is an index and a rulebook, not a manual.
+If a section gets long, move the detail into a `docs/` file and link it in §7.
+
+When the owner says **"update CLAUDE.md"** or **"refresh the context doc"**,
+re-verify §1, §4, §6 against the actual tree (`git log` since the date at the
+top, `npm test`, `find src -type f`) and restamp the date.

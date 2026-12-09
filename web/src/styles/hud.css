@@ -1,0 +1,427 @@
+/* HUD sits on the edges so the track ahead (centre of screen) stays clear. */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.panel-glass {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+}
+
+.hud__top {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(460px, calc(100% - 32px));
+}
+
+.hud__route {
+  width: 100%;
+  padding: 9px 14px 10px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+}
+.hud__stations {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+.hud__stations strong {
+  color: var(--ink);
+}
+.hud__to {
+  opacity: 0.6;
+}
+.progress {
+  height: 5px;
+  margin: 6px 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.progress__fill {
+  height: 100%;
+  background: var(--accent);
+}
+.hud__remaining {
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__hint {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(242, 169, 59, 0.92);
+  color: var(--accent-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.hud__speed {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  width: 230px;
+  padding: 14px 16px 16px;
+}
+.speed {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.speed__value {
+  font-size: 3.4rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.speed__unit {
+  font-size: 1rem;
+  color: var(--ink-dim);
+}
+.speed__limit {
+  font-size: 0.72rem;
+  color: var(--ink-dim);
+  margin: 2px 0 10px;
+}
+
+.bar {
+  margin-top: 8px;
+}
+.bar__label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--ink-dim);
+  margin-bottom: 3px;
+}
+.bar__track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.bar__fill,
+.bar__ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+.bar__fill--throttle {
+  background: var(--green);
+}
+.bar__fill--brake {
+  background: var(--red);
+  opacity: 0.45;
+}
+/* effective (actual) brake force, lags behind the handle */
+.bar__ghost {
+  background: var(--red);
+  z-index: 1;
+  height: 4px;
+  top: 2px;
+}
+
+.direction {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.direction__pill {
+  flex: 1;
+  text-align: center;
+  padding: 4px 0;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+  background: rgba(255, 255, 255, 0.06);
+}
+.direction__pill.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hud__status {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 210px;
+  padding: 12px 14px;
+  font-size: 0.82rem;
+}
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  color: var(--ink-dim);
+}
+.status-row strong {
+  color: var(--ink);
+}
+.status-row strong.on {
+  color: var(--accent);
+}
+.status-keys {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+.fps {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--green);
+}
+
+/* ---------- v2 driver's display ---------- */
+.hud__alerts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.alert {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.alert--red {
+  background: rgba(226, 72, 61, 0.95);
+  color: #fff;
+  animation: blink 0.9s steps(2, start) infinite;
+}
+.alert--amber {
+  background: rgba(242, 169, 59, 0.95);
+  color: var(--accent-ink);
+}
+@keyframes blink {
+  to {
+    opacity: 0.55;
+  }
+}
+.hud__speed {
+  width: 268px;
+}
+.speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.speed__value.is-over {
+  color: #ff6b5e;
+}
+.limit-sign {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fff;
+  border: 5px solid #d52b1e;
+  display: grid;
+  place-items: center;
+  color: #111;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+.meter {
+  margin-top: 8px;
+}
+.meter__label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--ink-dim);
+  margin-bottom: 3px;
+}
+.meter__track {
+  position: relative;
+  height: 9px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.meter__zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.meter__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.meter__fill--te {
+  background: var(--green);
+}
+.meter__fill--be {
+  background: #4a9bff;
+}
+.brake-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: end;
+}
+.brake-handle__pos {
+  font-weight: 700;
+  font-size: 0.85rem;
+  padding: 3px 0;
+}
+.brake-handle__pos.is-emergency {
+  color: #ff6b5e;
+}
+.gauge__label {
+  font-size: 0.68rem;
+  color: var(--ink-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.gauge__value {
+  font-weight: 700;
+  font-size: 1rem;
+}
+.gauge__value small {
+  font-size: 0.6rem;
+  font-weight: 500;
+  color: var(--ink-dim);
+  margin-left: 2px;
+}
+.gauge__track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.gauge__fill {
+  height: 100%;
+}
+.gauge__fill--bp {
+  background: #4ac6ff;
+}
+.gauge__fill--bc {
+  background: var(--red);
+}
+
+/* B5: the caution order handed to the driver at the start (T/409) */
+.caution-order {
+  margin-top: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 4px;
+  background: #e8f1d9;
+  color: #1f2a12;
+  border-left: 4px solid #3f7d1f;
+  font-size: 0.78rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- camera picker + drone panel (C1) ---------- */
+.status-row--button {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 6px;
+}
+.status-row--button:hover strong {
+  color: var(--accent);
+}
+.drone-panel {
+  margin: 2px 0 4px;
+  padding: 4px 0 6px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.drone-panel__tele {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--ink-dim);
+}
+.camera-picker {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 230px;
+  padding: 10px 12px 8px;
+  pointer-events: auto;
+}
+.camera-picker__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.camera-picker__close {
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.camera-picker__group {
+  margin-top: 6px;
+}
+.camera-picker__title {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+  margin-bottom: 2px;
+}
+.camera-picker__item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.camera-picker__item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.camera-picker__item.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.camera-picker__foot {
+  margin-top: 8px;
+  font-size: 0.68rem;
+  color: var(--ink-dim);
+}
+.drone-panel .status-row {
+  gap: 10px;
+}
